@@ -1,41 +1,22 @@
-BINARY := wfar
-GO := go
+PREFIX ?= /usr/local
+BINDIR ?= $(PREFIX)/bin
 
-# Build
-build:
-	$(GO) build -o $(BINARY) .
-
-# Run tests
-test:
-	$(GO) test -v ./...
-
-# Run tests with coverage
-test-coverage:
-	$(GO) test -v -coverprofile=coverage.out ./...
-	$(GO) tool cover -html=coverage.out -o coverage.html
-
-# Format code
-fmt:
-	$(GO) fmt ./...
-
-# Lint code (requires golangci-lint)
-lint:
-	golangci-lint run
-
-# Vet code
-vet:
-	$(GO) vet ./...
-
-# Clean build artifacts
-clean:
-	rm -f $(BINARY)
-	rm -f coverage.out coverage.html
-
-# Install to GOPATH/bin
+# Install the script onto your PATH
 install:
-	$(GO) install .
+	install -d $(BINDIR)
+	install -m 0755 wfar $(BINDIR)/wfar
 
-# Run all checks
-check: fmt vet test
+# Remove the installed script
+uninstall:
+	rm -f $(BINDIR)/wfar
 
-.PHONY: build test test-coverage fmt lint vet clean install check
+# Run the tests (requires python3, for a fake ntfy server)
+test:
+	sh test/run.sh
+
+# Check syntax and lint (requires shellcheck)
+lint:
+	sh -n wfar test/run.sh
+	shellcheck wfar test/run.sh
+
+.PHONY: install uninstall test lint
