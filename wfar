@@ -1,0 +1,45 @@
+#!/bin/sh
+# wfar (wait for and run): wait for a process to exit, send an ntfy notification,
+# then optionally run a follow-up command.
+
+usage() {
+  cat <<'EOF'
+usage: wfar PID TOPIC [command [args...]]
+
+Waits for process PID to exit, sends a notification to the ntfy TOPIC,
+then runs the follow-up command, if one is given.
+
+Environment:
+  NTFY_SERVER    ntfy server URL (default: https://ntfy.sh)
+  NTFY_TOKEN     access token for private topics
+  NTFY_TITLE     notification title
+  NTFY_PRIORITY  priority 1-5 (default: 3)
+  NTFY_MESSAGE   message body (default: "Process PID exited")
+EOF
+}
+
+set -u
+case ${1:-} in -h|--help) usage; exit 0 ;; esac
+[ $# -ge 2 ] || { usage >&2; exit 2; }
+pid=$1 topic=$2; shift 2
+
+# ps -p works for any owner; `kill -0` fails with EPERM on other users' processes.
+ps -p "$pid" >/dev/null 2>&1 || { echo "wfar: no process $pid" >&2; exit 1; }
+
+if command -v waitpid >/dev/null 2>&1; then
+  waitpid "$pid"                                  # Linux, util-linux >= 2.39: pidfd, no polling
+elif [ "$(uname)" = Darwin ]; then
+  caffeinate -w "$pid"                            # macOS: kqueue, no polling (also blocks idle sleep)
+else
+  while ps -p "$pid" >/dev/null 2>&1; do sleep 1; done
+fi
+
+curl -fsS -m 10 -o /dev/null \
+  ${NTFY_TOKEN:+-H "Authorization: Bearer $NTFY_TOKEN"} \
+  ${NTFY_TITLE:+-H "Title: $NTFY_TITLE"} \
+  -H "Priority: ${NTFY_PRIORITY:-3}" \
+  -d "${NTFY_MESSAGE:-Process $pid exited}" \
+  "${NTFY_SERVER:-https://ntfy.sh}/$topic" \
+  || echo "wfar: notification failed" >&2
+
+[ $# -eq 0 ] || exec "$@"
